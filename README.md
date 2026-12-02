@@ -28,13 +28,13 @@ docker run -d --name cashdle -p 127.0.0.1:8080:8080 cashdle
 
 ## Проверка состояния
 
-Пока сервис запущен, выполните:
+Пока сервис запущен, выполните в Windows PowerShell:
 
-```sh
-curl -i http://127.0.0.1:8080/health
+```powershell
+curl.exe -i http://127.0.0.1:8080/health
 ```
 
-В Windows PowerShell можно использовать `curl.exe`. Запрос выполняется без авторизации. Ожидается HTTP `200`, `Content-Type: application/json` и следующее тело:
+В Linux и macOS используйте `curl -i http://127.0.0.1:8080/health`. Запрос выполняется без авторизации. Ожидается HTTP `200`, `Content-Type: application/json` и следующее тело:
 
 ```json
 {"status":"UP","service":"cashdle","version":"0.1.0","components":{}}
