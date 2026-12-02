@@ -1,4 +1,4 @@
-# CrossPulse
+# Cashdle
 
 Учебный сервис для проверки торговой гипотезы на исторических данных преподавательской платформы Trading Replay. Предварительная стратегия — пересечение скользящих средних за 5 и 20 закрытых свечей. Автор — Задуев Владислав.
 
@@ -20,8 +20,8 @@ npm start
 Требуется работающий Docker с поддержкой Linux-контейнеров. Соберите образ и запустите контейнер отдельными командами:
 
 ```sh
-docker build -t crosspulse-strategy .
-docker run -d --name crosspulse-strategy -p 127.0.0.1:8080:8080 crosspulse-strategy
+docker build -t cashdle .
+docker run -d --name cashdle -p 127.0.0.1:8080:8080 cashdle
 ```
 
 В контейнере приложение слушает `0.0.0.0:8080`. Проброс порта выше делает его доступным на машине запуска.
@@ -37,12 +37,12 @@ curl -i http://127.0.0.1:8080/health
 В Windows PowerShell можно использовать `curl.exe`. Запрос выполняется без авторизации. Ожидается HTTP `200`, `Content-Type: application/json` и следующее тело:
 
 ```json
-{"status":"UP","service":"crosspulse-strategy","version":"0.1.0","components":{}}
+{"status":"UP","service":"cashdle","version":"0.1.0","components":{}}
 ```
 
 Для штатной остановки контейнера выполните:
 
 ```sh
-docker stop crosspulse-strategy
-docker rm crosspulse-strategy
+docker stop cashdle
+docker rm cashdle
 ```
