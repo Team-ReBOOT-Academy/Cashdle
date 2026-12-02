@@ -43,9 +43,14 @@ curl.exe -i http://127.0.0.1:8080/health
 {"status":"UP","service":"cashdle","version":"0.1.0","components":{}}
 ```
 
+В каркасе первого этапа `components` пуст, поскольку внешних зависимостей для проверки пока нет.
+
 Команда `docker stop` отправляет серверу сигнал `SIGINT`. Uvicorn завершает текущие запросы и останавливается.
 
 ```sh
 docker stop cashdle
+docker inspect --format '{{.State.ExitCode}}' cashdle
 docker rm cashdle
 ```
+
+После штатной остановки `docker inspect` выведет `0`.
