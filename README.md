@@ -6,12 +6,15 @@
 
 ## Локальный запуск
 
-Требуется Node.js 24 с npm. Установка зависимостей не нужна.
+Требуется Python 3.13 с pip. В PowerShell создайте виртуальное окружение и запустите сервер:
 
-```sh
-npm run check
-npm start
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe src/server.py
 ```
+
+В Linux и macOS создайте окружение командой `python3 -m venv .venv` и используйте `.venv/bin/python` для установки зависимостей и запуска.
 
 Для остановки нажмите Ctrl+C. По умолчанию локальный процесс слушает `127.0.0.1:8080`. Адрес и порт задаются переменными окружения `HOST` и `PORT`.
 
@@ -40,7 +43,7 @@ curl.exe -i http://127.0.0.1:8080/health
 {"status":"UP","service":"cashdle","version":"0.1.0","components":{}}
 ```
 
-Для штатной остановки контейнера выполните:
+Команда `docker stop` отправляет серверу сигнал `SIGINT`. Uvicorn завершает текущие запросы и останавливается.
 
 ```sh
 docker stop cashdle
