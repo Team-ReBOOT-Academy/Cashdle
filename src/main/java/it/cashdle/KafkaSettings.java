@@ -34,8 +34,8 @@ final class KafkaSettings {
         accountId = required(env, "ACCOUNT_ID");
         accountName = required(env, "ACCOUNT_NAME");
         groupId = required(env, "GROUP_ID");
-        strategyId = env.getProperty("STRATEGY_ID", "cashdle-sma-5-20");
-        strategyName = env.getProperty("STRATEGY_NAME", "Cashdle SMA 5/20");
+        strategyId = env.getProperty("STRATEGY_ID", "cashdle-opening-range-reclaim");
+        strategyName = env.getProperty("STRATEGY_NAME", "Cashdle Opening Range Reclaim");
         serviceName = env.getProperty("SERVICE_NAME", defaultServiceName);
         candleTopic = required(env, "CANDLE_TOPIC");
         registrationRequestTopic = env.getProperty(
