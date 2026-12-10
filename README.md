@@ -2,7 +2,7 @@
 
 Учебный сервис для проверки торговой гипотезы на исторических данных преподавательской платформы Trading Replay. Предварительная стратегия — пересечение скользящих средних за 5 и 20 закрытых свечей. Автор — Задуев Владислав.
 
-[Описание проекта](docs/project-description.md)
+[Описание проекта](docs/project-description.md) · [Схемы](docs/architecture.md) · [План работ](docs/work-plan.md)
 
 ## Локальный запуск
 
@@ -40,7 +40,7 @@ curl.exe -i http://127.0.0.1:8080/health
 {"status":"UP","service":"cashdle","version":"0.1.0","components":{}}
 ```
 
-В каркасе первого этапа `components` пуст, поскольку внешних зависимостей для проверки пока нет.
+При отключённой интеграции с Kafka `components` пуст. При включённой интеграции он содержит состояния `messageBroker` и `registration`. Пока ожидается регистрация или недоступен брокер, сервис сообщает `DEGRADED`.
 
 Команда `docker stop` отправляет JVM сигнал `SIGTERM`. Spring Boot останавливает приём запросов и даёт текущим запросам завершиться. Фаза штатной остановки ограничена восьмью секундами.
 
@@ -52,3 +52,17 @@ docker rm cashdle
 ```
 
 В журнале появится `Graceful shutdown complete`. При остановке по `SIGTERM` JVM возвращает код `143`.
+
+## Подключение к Trading Replay
+
+Скопируйте `.env.example` в `.env`. Заполните выданные преподавателем учётные данные и тему свечей. Укажите стабильные `ACCOUNT_ID`, `ACCOUNT_NAME`, `GROUP_ID`, `STRATEGY_ID` и `SERVICE_NAME`. Параметр `KAFKA_GROUP_ID` задаёт отдельную техническую группу Kafka. Укажите уникальное для Cashdle значение и сохраните его при повторных запусках.
+
+`KAFKA_USERNAME` содержит ключ платформы, который Cashdle также передаёт в поле `secretKey`. `KAFKA_PASSWORD` используется для SASL-аутентификации. Учебный брокер использует `SASL_SSL` с `SCRAM-SHA-256`.
+
+```powershell
+docker build -t cashdle .
+docker run -d --name cashdle --env-file .env -p 127.0.0.1:8080:8080 cashdle
+docker logs -f cashdle
+```
+
+Дождитесь `registration_accepted` в журнале. После запуска прогона в Trading Replay ищите записи `candle_received`. `registration_rejected` содержит причину отказа, а `kafka_retry` показывает попытку восстановления соединения.

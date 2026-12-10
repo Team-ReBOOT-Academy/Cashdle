@@ -3,4 +3,5 @@
 *.iml
 /.env
 /.env.*
+!/.env.example
 *.log
