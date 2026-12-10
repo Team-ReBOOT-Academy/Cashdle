@@ -2,7 +2,6 @@
 .env
 .env.*
 .idea
-.venv
-**/__pycache__
-**/*.py[cod]
+target
+*.iml
 *.log

@@ -6,21 +6,18 @@
 
 ## Локальный запуск
 
-Требуется Python 3.13 с pip. В PowerShell создайте виртуальное окружение и запустите сервер:
+Требуются JDK 21 и Maven 3.9. Соберите JAR и запустите его из корня проекта:
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe src/server.py
+```sh
+mvn -B package
+java -jar target/cashdle-0.1.0.jar
 ```
-
-В Linux и macOS создайте окружение командой `python3 -m venv .venv` и используйте `.venv/bin/python` для установки зависимостей и запуска.
 
 Для остановки нажмите Ctrl+C. По умолчанию локальный процесс слушает `127.0.0.1:8080`. Адрес и порт задаются переменными окружения `HOST` и `PORT`.
 
 ## Сборка и запуск в Docker
 
-Требуется работающий Docker с поддержкой Linux-контейнеров. Соберите образ и запустите контейнер отдельными командами:
+Требуется работающий Docker с поддержкой Linux-контейнеров. Образ сам собирает JAR с помощью Maven. Команды запускаются из корня проекта:
 
 ```sh
 docker build -t cashdle .
@@ -45,12 +42,13 @@ curl.exe -i http://127.0.0.1:8080/health
 
 В каркасе первого этапа `components` пуст, поскольку внешних зависимостей для проверки пока нет.
 
-Команда `docker stop` отправляет серверу сигнал `SIGINT`. Uvicorn завершает текущие запросы и останавливается.
+Команда `docker stop` отправляет JVM сигнал `SIGTERM`. Spring Boot останавливает приём запросов и даёт текущим запросам завершиться. Фаза штатной остановки ограничена восьмью секундами.
 
 ```sh
 docker stop cashdle
+docker logs --tail 8 cashdle
 docker inspect --format '{{.State.ExitCode}}' cashdle
 docker rm cashdle
 ```
 
-После штатной остановки `docker inspect` выведет `0`.
+В журнале появится `Graceful shutdown complete`. При остановке по `SIGTERM` JVM возвращает код `143`.

@@ -1,16 +1,17 @@
-FROM python:3.13-slim-bookworm
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /build
+COPY pom.xml ./
+COPY src/ ./src/
+RUN mvn -B package
 
+FROM eclipse-temurin:21-jre
 WORKDIR /app
 ENV HOST=0.0.0.0
 ENV PORT=8080
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
 
-COPY requirements.txt ./
-RUN python -m pip install --no-cache-dir -r requirements.txt
-COPY src/server.py ./src/server.py
+COPY --from=build /build/target/cashdle-*.jar /app/cashdle.jar
 
 USER 10001:10001
 EXPOSE 8080
-STOPSIGNAL SIGINT
-CMD ["python", "src/server.py"]
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["java", "-jar", "/app/cashdle.jar"]
