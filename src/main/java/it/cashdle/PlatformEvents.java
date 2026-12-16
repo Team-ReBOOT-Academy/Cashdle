@@ -1,5 +1,6 @@
 package it.cashdle;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +15,7 @@ final class PlatformEvents {
     static final String HEARTBEAT = "account.service.heartbeat";
     static final String CANDLE_CLOSED = "market.candle.closed";
     static final String RECOMMENDATION_CREATED = "strategy.recommendation.created";
+    static final String RECOMMENDATION_RESULT = "strategy.recommendation.result";
 
     private PlatformEvents() {
     }
@@ -64,8 +66,32 @@ final class PlatformEvents {
 
     record Recommendation(String recommendationId, String sourceEventId, String runId,
                           String secretKey, String strategyId, String accountId, String groupId,
-                          String instrument, long sequenceNumber, String signal, int confidence,
+                          String instrument, long sequenceNumber, String signal, BigDecimal confidence,
                           int suggestedQuantity, String dataQuality, String reason,
                           long processingTimeMs, Map<String, Object> metadata) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record RecommendationResult(String recommendationId, String sourceEventId, String runId, String strategyId,
+                                String accountId, String groupId, String instrument, Long sequenceNumber,
+                                String recommendationStatus, String accountSignal, Execution accountExecution,
+                                Portfolio accountPortfolio) {
+        boolean isFor(KafkaSettings settings) {
+            return "ACCEPTED".equals(recommendationStatus) && settings.accountId.equals(accountId)
+                    && settings.strategyId.equals(strategyId) && settings.groupId.equals(groupId)
+                    && runId != null && !runId.isBlank() && instrument != null && !instrument.isBlank()
+                    && sequenceNumber != null && sequenceNumber >= 0
+                    && sourceEventId != null && !sourceEventId.isBlank()
+                    && RecommendationMessage.recommendationId(settings, sourceEventId).equals(recommendationId)
+                    && accountPortfolio != null && accountPortfolio.positionQuantity() != null;
+        }
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record Execution(String status, Integer quantity) {
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    record Portfolio(Integer positionQuantity) {
     }
 }

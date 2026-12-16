@@ -17,6 +17,7 @@ final class KafkaSettings {
     final String registrationResultTopic;
     final String heartbeatTopic;
     final String recommendationTopic;
+    final String recommendationResultTopic;
     private final String broker;
     private final String kafkaGroupId;
     private final String offsetReset;
@@ -51,8 +52,10 @@ final class KafkaSettings {
         heartbeatTopic = env.getProperty("KAFKA_HEARTBEAT_TOPIC", "account.service.heartbeat");
         recommendationTopic = env.getProperty("KAFKA_RECOMMENDATION_TOPIC",
                 PlatformEvents.RECOMMENDATION_CREATED);
+        recommendationResultTopic = env.getProperty("KAFKA_RECOMMENDATION_RESULT_TOPIC",
+                PlatformEvents.RECOMMENDATION_RESULT);
         if (Set.copyOf(java.util.List.of(candleTopic, registrationRequestTopic,
-                registrationResultTopic, heartbeatTopic, recommendationTopic)).size() != 5) {
+                registrationResultTopic, heartbeatTopic, recommendationTopic, recommendationResultTopic)).size() != 6) {
             throw new IllegalArgumentException("Kafka topics must be distinct");
         }
     }

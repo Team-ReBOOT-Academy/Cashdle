@@ -67,4 +67,4 @@ docker logs -f cashdle
 
 Дождитесь `registration_accepted` в журнале. После запуска прогона в Trading Replay ищите записи `candle_received` и `recommendation_published` с одной исходной свечой. Принятый HOLD проверьте в карточке портфеля в Trading Replay. `registration_rejected` содержит причину отказа, а `kafka_retry` показывает попытку восстановления соединения.
 
-Сервис публикует HOLD в `strategy.recommendation.created`. Имя темы можно задать через `KAFKA_RECOMMENDATION_TOPIC`. [Сценарии, требования и проверка третьего этапа](docs/stage-3.md)
+Cashdle рассчитывает `BUY`, `SELL` или `HOLD` по правилам Opening Range Reclaim. Темы рекомендаций и результатов можно задать через `KAFKA_RECOMMENDATION_TOPIC` и `KAFKA_RECOMMENDATION_RESULT_TOPIC`. [Правила стратегии и проверка](docs/stage-4.md) · [Сценарии и проверка HOLD на третьем этапе](docs/stage-3.md)

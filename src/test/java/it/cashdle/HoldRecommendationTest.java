@@ -1,6 +1,7 @@
 package it.cashdle;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Map;
 
@@ -14,11 +15,13 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class HoldRecommendationTest {
     private final JsonMapper json = JsonMapper.builder().build();
+    private static final OpeningRangeReclaim.Decision HOLD = new OpeningRangeReclaim.Decision(
+            "HOLD", BigDecimal.ZERO, 0, "OK", "Проверка сквозной обработки свечи. Сделка не требуется.", Map.of());
 
     @Test
     void convertsCandleToContractMessage() throws IOException {
         var candle = ClosedCandle.fromJson(fixture("candle"));
-        var recommendation = HoldRecommendation.create(candle, settings(), System.nanoTime(), false);
+        var recommendation = RecommendationMessage.create(candle, settings(), System.nanoTime(), HOLD);
         ObjectNode actual = (ObjectNode) json.readTree(json.writeValueAsString(recommendation));
         ObjectNode expected = fixture("hold-recommendation");
         ObjectNode payload = (ObjectNode) actual.get("payload");
@@ -34,8 +37,9 @@ class HoldRecommendationTest {
     @Test
     void retryKeepsBothIdsAndOutOfOrderCandleStillReceivesHold() throws IOException {
         var candle = ClosedCandle.fromJson(fixture("candle"));
-        var first = HoldRecommendation.create(candle, settings(), System.nanoTime(), false);
-        var retried = HoldRecommendation.create(candle, settings(), System.nanoTime(), true);
+        var first = RecommendationMessage.create(candle, settings(), System.nanoTime(), HOLD);
+        var retried = RecommendationMessage.create(candle, settings(), System.nanoTime(),
+                OpeningRangeReclaim.Decision.degraded("Свеча пришла вне порядка."));
         assertEquals(first.eventId(), retried.eventId());
         assertEquals(first.payload().recommendationId(), retried.payload().recommendationId());
         assertEquals("DEGRADED", retried.payload().dataQuality());

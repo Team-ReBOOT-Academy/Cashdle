@@ -41,14 +41,14 @@ class TradingReplayClient implements SmartLifecycle {
     private static final Duration POLL = Duration.ofMillis(250);
     private static final Duration CLOSE = Duration.ofSeconds(1);
     private static final int RECENT_CANDLES_LIMIT = 10_000;
-    private static final int ACTIVE_STREAMS_LIMIT = 1_000;
     private final KafkaSettings settings;
     private final JsonMapper json;
     private final String appVersion;
     private final String instanceId = UUID.randomUUID().toString();
     private final String startedAt = Instant.now().toString();
     private final LinkedHashSet<String> publishedCandleIds = new LinkedHashSet<>();
-    private final LinkedHashMap<CandleStream, Long> latestSequence = new LinkedHashMap<>();
+    private final OpeningRangeReclaim strategy = new OpeningRangeReclaim();
+    private final LinkedHashMap<String, OpeningRangeReclaim.Decision> unconfirmedDecisions = new LinkedHashMap<>();
     private volatile Status status = new Status("UNKNOWN", "UNKNOWN");
     private volatile boolean running;
     private Thread worker;
@@ -134,7 +134,8 @@ class TradingReplayClient implements SmartLifecycle {
     private void exchange(KafkaConsumer<String, String> consumer, KafkaProducer<String, String> producer)
             throws InterruptedException, ExecutionException, TimeoutException {
         Session session = new Session();
-        consumer.subscribe(List.of(settings.registrationResultTopic, settings.candleTopic),
+        consumer.subscribe(List.of(settings.registrationResultTopic, settings.candleTopic,
+                        settings.recommendationResultTopic),
                 new ConsumerRebalanceListener() {
                     @Override
                     public void onPartitionsRevoked(Collection<TopicPartition> partitions) {
@@ -188,6 +189,9 @@ class TradingReplayClient implements SmartLifecycle {
                 }
             } else if (session.registered && record.topic().equals(settings.candleTopic)) {
                 queueRecommendation(record.value(), producer, pending);
+            } else if (session.registered && record.topic().equals(settings.recommendationResultTopic)
+                    && record.value() != null) {
+                handleRecommendationResult(decode(record.value(), RecommendationResult.class));
             }
         } catch (ClosedCandle.InvalidCandle error) {
             LOG.atWarn().addKeyValue("event", "invalid_candle").addKeyValue("field", error.getMessage())
@@ -197,6 +201,27 @@ class TradingReplayClient implements SmartLifecycle {
             LOG.atWarn().addKeyValue("event", "invalid_kafka_json")
                     .addKeyValue("topic", record.topic()).addKeyValue("offset", record.offset())
                     .log("Сообщение Kafka пропущено из-за неверного JSON");
+        }
+    }
+
+    private void handleRecommendationResult(Envelope<RecommendationResult> event) {
+        if (event == null || !event.matches(RECOMMENDATION_RESULT) || !event.payload().isFor(settings)) {
+            return;
+        }
+        RecommendationResult result = event.payload();
+        int position = result.accountPortfolio().positionQuantity();
+        strategy.onPortfolioResult(result.runId(), result.instrument(), result.sequenceNumber(),
+                position);
+        if ("BUY".equals(result.accountSignal()) || "SELL".equals(result.accountSignal())) {
+            Execution execution = result.accountExecution();
+            LOG.atInfo().addKeyValue("event", "trade_result")
+                    .addKeyValue("recommendationId", result.recommendationId())
+                    .addKeyValue("sourceEventId", result.sourceEventId()).addKeyValue("runId", result.runId())
+                    .addKeyValue("ticker", result.instrument()).addKeyValue("sequenceNumber", result.sequenceNumber())
+                    .addKeyValue("signal", result.accountSignal())
+                    .addKeyValue("executionStatus", execution == null ? "UNKNOWN" : execution.status())
+                    .addKeyValue("executedShares", execution == null ? null : execution.quantity())
+                    .addKeyValue("positionShares", position).log("Получен результат сделки от Trading Replay");
         }
     }
 
@@ -239,22 +264,21 @@ class TradingReplayClient implements SmartLifecycle {
                 .addKeyValue("runId", candle.runId()).addKeyValue("ticker", candle.ticker())
                 .addKeyValue("sequenceNumber", candle.sequenceNumber()).log("Получена закрытая свеча");
 
-        var stream = new CandleStream(candle.runId(), candle.ticker());
-        long previous = latestSequence.getOrDefault(stream, -1L);
-        var recommendation = HoldRecommendation.create(candle, settings, start, candle.sequenceNumber() < previous);
+        var decision = unconfirmedDecisions.computeIfAbsent(candle.eventId(), ignored -> strategy.onCandle(candle));
+        if (unconfirmedDecisions.size() > RECENT_CANDLES_LIMIT) {
+            unconfirmedDecisions.pollFirstEntry();
+        }
+        var recommendation = RecommendationMessage.create(candle, settings, start, decision);
         var delivery = publish(producer, settings.recommendationTopic, recommendation);
         pending.put(candle.eventId(), new PendingRecommendation(candle, recommendation.payload().recommendationId(),
-                delivery));
-        latestSequence.putLast(stream, Math.max(previous, candle.sequenceNumber()));
-        if (latestSequence.size() > ACTIVE_STREAMS_LIMIT) {
-            latestSequence.pollFirstEntry();
-        }
+                decision, delivery));
     }
 
     private void confirmRecommendation(PendingRecommendation pending)
             throws InterruptedException, ExecutionException, TimeoutException {
         pending.delivery().get(6, TimeUnit.SECONDS);
         ClosedCandle candle = pending.candle();
+        unconfirmedDecisions.remove(candle.eventId());
         publishedCandleIds.add(candle.eventId());
         if (publishedCandleIds.size() > RECENT_CANDLES_LIMIT) {
             publishedCandleIds.removeFirst();
@@ -266,7 +290,8 @@ class TradingReplayClient implements SmartLifecycle {
                 .addKeyValue("recommendationId", pending.id())
                 .addKeyValue("sourceEventId", candle.eventId()).addKeyValue("runId", candle.runId())
                 .addKeyValue("ticker", candle.ticker()).addKeyValue("sequenceNumber", lastSequence)
-                .addKeyValue("signal", "HOLD").log("Kafka подтвердила публикацию рекомендации");
+                .addKeyValue("signal", pending.decision().signal())
+                .addKeyValue("reason", pending.decision().reason()).log("Kafka подтвердила публикацию рекомендации");
     }
 
     private Envelope<Heartbeat> heartbeat(KafkaConsumer<String, String> consumer) {
@@ -296,10 +321,8 @@ class TradingReplayClient implements SmartLifecycle {
     record Status(String broker, String registration) {
     }
 
-    private record CandleStream(String runId, String ticker) {
-    }
-
-    private record PendingRecommendation(ClosedCandle candle, String id, Future<RecordMetadata> delivery) {
+    private record PendingRecommendation(ClosedCandle candle, String id, OpeningRangeReclaim.Decision decision,
+                                         Future<RecordMetadata> delivery) {
     }
 
     private class Session {
