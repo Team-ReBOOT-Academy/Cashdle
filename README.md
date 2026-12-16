@@ -65,4 +65,6 @@ docker run -d --name cashdle --env-file .env -p 127.0.0.1:8080:8080 cashdle
 docker logs -f cashdle
 ```
 
-Дождитесь `registration_accepted` в журнале. После запуска прогона в Trading Replay ищите записи `candle_received`. `registration_rejected` содержит причину отказа, а `kafka_retry` показывает попытку восстановления соединения.
+Дождитесь `registration_accepted` в журнале. После запуска прогона в Trading Replay ищите записи `candle_received` и `recommendation_published` с одной исходной свечой. Принятый HOLD проверьте в карточке портфеля в Trading Replay. `registration_rejected` содержит причину отказа, а `kafka_retry` показывает попытку восстановления соединения.
+
+Сервис публикует HOLD в `strategy.recommendation.created`. Имя темы можно задать через `KAFKA_RECOMMENDATION_TOPIC`. [Сценарии, требования и проверка третьего этапа](docs/stage-3.md)

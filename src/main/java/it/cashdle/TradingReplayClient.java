@@ -3,8 +3,11 @@ package it.cashdle;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
@@ -14,6 +17,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.clients.producer.RecordMetadata;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -36,15 +40,20 @@ class TradingReplayClient implements SmartLifecycle {
     private static final Logger LOG = LoggerFactory.getLogger(TradingReplayClient.class);
     private static final Duration POLL = Duration.ofMillis(250);
     private static final Duration CLOSE = Duration.ofSeconds(1);
+    private static final int RECENT_CANDLES_LIMIT = 10_000;
+    private static final int ACTIVE_STREAMS_LIMIT = 1_000;
     private final KafkaSettings settings;
     private final JsonMapper json;
     private final String appVersion;
     private final String instanceId = UUID.randomUUID().toString();
     private final String startedAt = Instant.now().toString();
+    private final LinkedHashSet<String> publishedCandleIds = new LinkedHashSet<>();
+    private final LinkedHashMap<CandleStream, Long> latestSequence = new LinkedHashMap<>();
     private volatile Status status = new Status("UNKNOWN", "UNKNOWN");
     private volatile boolean running;
     private Thread worker;
     private long candles;
+    private long recommendations;
     private Long lastSequence;
 
     TradingReplayClient(Environment env, JsonMapper json,
@@ -142,8 +151,12 @@ class TradingReplayClient implements SmartLifecycle {
                 });
         while (running) {
             var records = consumer.poll(POLL);
+            var pending = new LinkedHashMap<String, PendingRecommendation>();
             for (var record : records) {
-                handleRecord(record, session, consumer);
+                handleRecord(record, session, consumer, producer, pending);
+            }
+            for (var recommendation : pending.values()) {
+                confirmRecommendation(recommendation);
             }
             if (!records.isEmpty()) {
                 consumer.commitSync(Duration.ofSeconds(2));
@@ -166,16 +179,20 @@ class TradingReplayClient implements SmartLifecycle {
     }
 
     private void handleRecord(ConsumerRecord<String, String> record, Session session,
-                              KafkaConsumer<String, String> consumer) {
-        if (record.value() == null) {
-            return;
-        }
+                              KafkaConsumer<String, String> consumer, KafkaProducer<String, String> producer,
+                              LinkedHashMap<String, PendingRecommendation> pending) {
         try {
             if (record.topic().equals(settings.registrationResultTopic)) {
-                handleRegistration(decode(record.value(), RegistrationResult.class), session, consumer);
-            } else if (session.registered) {
-                logCandle(decode(record.value(), Candle.class));
+                if (record.value() != null) {
+                    handleRegistration(decode(record.value(), RegistrationResult.class), session, consumer);
+                }
+            } else if (session.registered && record.topic().equals(settings.candleTopic)) {
+                queueRecommendation(record.value(), producer, pending);
             }
+        } catch (ClosedCandle.InvalidCandle error) {
+            LOG.atWarn().addKeyValue("event", "invalid_candle").addKeyValue("field", error.getMessage())
+                    .addKeyValue("topic", record.topic()).addKeyValue("offset", record.offset())
+                    .log("Свеча не прошла проверку контракта");
         } catch (JacksonException error) {
             LOG.atWarn().addKeyValue("event", "invalid_kafka_json")
                     .addKeyValue("topic", record.topic()).addKeyValue("offset", record.offset())
@@ -210,18 +227,46 @@ class TradingReplayClient implements SmartLifecycle {
         }
     }
 
-    private void logCandle(Envelope<Candle> event) {
-        if (event == null || !event.matches(CANDLE_CLOSED) || !event.payload().hasLogFields()) {
-            LOG.atWarn().addKeyValue("event", "invalid_candle").log("Неполное событие свечи");
+    private void queueRecommendation(String value, KafkaProducer<String, String> producer,
+                                     LinkedHashMap<String, PendingRecommendation> pending) {
+        long start = System.nanoTime();
+        ClosedCandle candle = ClosedCandle.fromJson(value == null ? null : json.readTree(value));
+        if (publishedCandleIds.contains(candle.eventId()) || pending.containsKey(candle.eventId())) {
             return;
         }
-        Candle candle = event.payload();
-        candles++;
-        lastSequence = candle.sequenceNumber();
         LOG.atInfo().addKeyValue("event", "candle_received")
-                .addKeyValue("eventId", event.eventId()).addKeyValue("correlationId", event.correlationId())
-                .addKeyValue("runId", candle.runId()).addKeyValue("ticker", candle.instrument().ticker())
-                .addKeyValue("sequenceNumber", lastSequence).log("Получена закрытая свеча");
+                .addKeyValue("eventId", candle.eventId()).addKeyValue("correlationId", candle.correlationId())
+                .addKeyValue("runId", candle.runId()).addKeyValue("ticker", candle.ticker())
+                .addKeyValue("sequenceNumber", candle.sequenceNumber()).log("Получена закрытая свеча");
+
+        var stream = new CandleStream(candle.runId(), candle.ticker());
+        long previous = latestSequence.getOrDefault(stream, -1L);
+        var recommendation = HoldRecommendation.create(candle, settings, start, candle.sequenceNumber() < previous);
+        var delivery = publish(producer, settings.recommendationTopic, recommendation);
+        pending.put(candle.eventId(), new PendingRecommendation(candle, recommendation.payload().recommendationId(),
+                delivery));
+        latestSequence.putLast(stream, Math.max(previous, candle.sequenceNumber()));
+        if (latestSequence.size() > ACTIVE_STREAMS_LIMIT) {
+            latestSequence.pollFirstEntry();
+        }
+    }
+
+    private void confirmRecommendation(PendingRecommendation pending)
+            throws InterruptedException, ExecutionException, TimeoutException {
+        pending.delivery().get(6, TimeUnit.SECONDS);
+        ClosedCandle candle = pending.candle();
+        publishedCandleIds.add(candle.eventId());
+        if (publishedCandleIds.size() > RECENT_CANDLES_LIMIT) {
+            publishedCandleIds.removeFirst();
+        }
+        candles++;
+        recommendations++;
+        lastSequence = candle.sequenceNumber();
+        LOG.atInfo().addKeyValue("event", "recommendation_published")
+                .addKeyValue("recommendationId", pending.id())
+                .addKeyValue("sourceEventId", candle.eventId()).addKeyValue("runId", candle.runId())
+                .addKeyValue("ticker", candle.ticker()).addKeyValue("sequenceNumber", lastSequence)
+                .addKeyValue("signal", "HOLD").log("Kafka подтвердила публикацию рекомендации");
     }
 
     private Envelope<Heartbeat> heartbeat(KafkaConsumer<String, String> consumer) {
@@ -230,14 +275,18 @@ class TradingReplayClient implements SmartLifecycle {
         return Envelope.create(HEARTBEAT, settings.serviceName,
                 new Heartbeat(settings.platformKey(), settings.accountId, settings.groupId,
                         settings.strategyId, settings.serviceName, instanceId, "UP",
-                        startedAt, Instant.now().toString(), candles, 0, lastSequence,
+                        startedAt, Instant.now().toString(), candles, recommendations, lastSequence,
                         new HeartbeatMetadata(appVersion, topics)));
     }
 
     private void send(KafkaProducer<String, String> producer, String topic, Envelope<?> event)
             throws InterruptedException, ExecutionException, TimeoutException {
+        publish(producer, topic, event).get(6, TimeUnit.SECONDS);
+    }
+
+    private Future<RecordMetadata> publish(KafkaProducer<String, String> producer, String topic, Envelope<?> event) {
         String value = json.writeValueAsString(event);
-        producer.send(new ProducerRecord<>(topic, settings.serviceName, value)).get(6, TimeUnit.SECONDS);
+        return producer.send(new ProducerRecord<>(topic, settings.serviceName, value));
     }
 
     private <T> Envelope<T> decode(String value, Class<T> payloadType) {
@@ -245,6 +294,12 @@ class TradingReplayClient implements SmartLifecycle {
     }
 
     record Status(String broker, String registration) {
+    }
+
+    private record CandleStream(String runId, String ticker) {
+    }
+
+    private record PendingRecommendation(ClosedCandle candle, String id, Future<RecordMetadata> delivery) {
     }
 
     private class Session {

@@ -2,6 +2,7 @@ package it.cashdle;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -12,6 +13,7 @@ final class PlatformEvents {
     static final String REGISTRATION_RESULT = "account.registration.result";
     static final String HEARTBEAT = "account.service.heartbeat";
     static final String CANDLE_CLOSED = "market.candle.closed";
+    static final String RECOMMENDATION_CREATED = "strategy.recommendation.created";
 
     private PlatformEvents() {
     }
@@ -60,18 +62,10 @@ final class PlatformEvents {
     record HeartbeatMetadata(String appVersion, List<String> candleTopics) {
     }
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    record Candle(String runId, String groupId, Instrument instrument, String timeframe,
-                  Long sequenceNumber, String candleTime, String tradingDate, String sessionPhase,
-                  String open, String high, String low, String close, Long volume, Boolean isWarmup) {
-        boolean hasLogFields() {
-            return runId != null && !runId.isBlank() && instrument != null
-                    && instrument.ticker() != null && !instrument.ticker().isBlank()
-                    && sequenceNumber != null;
-        }
-    }
-
-    @JsonIgnoreProperties(ignoreUnknown = true)
-    record Instrument(String ticker, String figi, String currency, Integer lotSize) {
+    record Recommendation(String recommendationId, String sourceEventId, String runId,
+                          String secretKey, String strategyId, String accountId, String groupId,
+                          String instrument, long sequenceNumber, String signal, int confidence,
+                          int suggestedQuantity, String dataQuality, String reason,
+                          long processingTimeMs, Map<String, Object> metadata) {
     }
 }

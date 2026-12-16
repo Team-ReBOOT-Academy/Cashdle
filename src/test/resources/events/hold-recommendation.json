@@ -1,0 +1,27 @@
+{
+  "eventId": "80f814c9-06cb-3914-aff8-07133e7718c9",
+  "eventType": "strategy.recommendation.created",
+  "schemaVersion": "1.0",
+  "occurredAt": "2026-10-14T08:00:00Z",
+  "correlationId": "run-example-SBER-000051",
+  "causationId": "candle-example-51",
+  "producer": "cashdle-test",
+  "payload": {
+    "recommendationId": "482d8570-c004-3c05-b407-31d04b8ae495",
+    "sourceEventId": "candle-example-51",
+    "runId": "run-example",
+    "secretKey": "EXAMPLE-NOT-A-REAL-KEY",
+    "strategyId": "cashdle-opening-range-reclaim",
+    "accountId": "student-test",
+    "groupId": "group-test",
+    "instrument": "SBER",
+    "sequenceNumber": 51,
+    "signal": "HOLD",
+    "confidence": 0,
+    "suggestedQuantity": 0,
+    "dataQuality": "OK",
+    "reason": "Проверка сквозной обработки свечи. Сделка не требуется.",
+    "processingTimeMs": 0,
+    "metadata": {}
+  }
+}

@@ -16,8 +16,10 @@ final class KafkaSettings {
     final String registrationRequestTopic;
     final String registrationResultTopic;
     final String heartbeatTopic;
+    final String recommendationTopic;
     private final String broker;
     private final String kafkaGroupId;
+    private final String offsetReset;
     private final String protocol;
     private final String username;
     private final String password;
@@ -25,6 +27,10 @@ final class KafkaSettings {
     KafkaSettings(Environment env, String defaultServiceName) {
         broker = required(env, "KAFKA_BOOTSTRAP_SERVERS");
         kafkaGroupId = required(env, "KAFKA_GROUP_ID");
+        offsetReset = env.getProperty("KAFKA_AUTO_OFFSET_RESET", "earliest");
+        if (!Set.of("earliest", "latest").contains(offsetReset)) {
+            throw new IllegalArgumentException("Invalid KAFKA_AUTO_OFFSET_RESET");
+        }
         protocol = env.getProperty("KAFKA_SECURITY_PROTOCOL", "SASL_SSL");
         if (!Set.of("SASL_SSL", "PLAINTEXT").contains(protocol)) {
             throw new IllegalArgumentException("Invalid KAFKA_SECURITY_PROTOCOL");
@@ -43,8 +49,10 @@ final class KafkaSettings {
         registrationResultTopic = env.getProperty(
                 "KAFKA_REGISTRATION_RESULT_TOPIC", "account.registration.result");
         heartbeatTopic = env.getProperty("KAFKA_HEARTBEAT_TOPIC", "account.service.heartbeat");
+        recommendationTopic = env.getProperty("KAFKA_RECOMMENDATION_TOPIC",
+                PlatformEvents.RECOMMENDATION_CREATED);
         if (Set.copyOf(java.util.List.of(candleTopic, registrationRequestTopic,
-                registrationResultTopic, heartbeatTopic)).size() != 4) {
+                registrationResultTopic, heartbeatTopic, recommendationTopic)).size() != 5) {
             throw new IllegalArgumentException("Kafka topics must be distinct");
         }
     }
@@ -56,6 +64,7 @@ final class KafkaSettings {
     Properties producerProperties() {
         Properties props = connectionProperties();
         props.setProperty("acks", "all");
+        props.setProperty("enable.idempotence", "true");
         props.setProperty("request.timeout.ms", "3000");
         props.setProperty("delivery.timeout.ms", "5000");
         props.setProperty("max.block.ms", "1500");
@@ -65,7 +74,7 @@ final class KafkaSettings {
     Properties consumerProperties() {
         Properties props = connectionProperties();
         props.setProperty("group.id", kafkaGroupId);
-        props.setProperty("auto.offset.reset", "earliest");
+        props.setProperty("auto.offset.reset", offsetReset);
         props.setProperty("enable.auto.commit", "false");
         props.setProperty("allow.auto.create.topics", "false");
         props.setProperty("max.poll.records", "100");
