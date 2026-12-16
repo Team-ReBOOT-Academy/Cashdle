@@ -8,6 +8,7 @@ import java.time.ZoneId;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -97,6 +98,38 @@ final class OpeningRangeReclaim {
         }
     }
 
+    Snapshot snapshot(String runId, String ticker) {
+        State state = streams.get(new Stream(runId, ticker));
+        return new Snapshot(List.copyOf(state.window), state.date, state.range, state.lastSequence,
+                state.lastResultSequence, state.pendingBuySequence, state.lastTime, state.lastOpeningTime,
+                state.openingCount, state.positionShares, state.entryAttempted, state.openingUnavailable,
+                state.mustClose);
+    }
+
+    void restore(String runId, String ticker, Snapshot snapshot) {
+        State state = new State();
+        state.window.addAll(snapshot.window());
+        state.date = snapshot.date();
+        state.range = snapshot.range();
+        state.lastSequence = snapshot.lastSequence();
+        state.lastResultSequence = snapshot.lastResultSequence();
+        state.pendingBuySequence = snapshot.pendingBuySequence();
+        state.lastTime = snapshot.lastTime();
+        state.lastOpeningTime = snapshot.lastOpeningTime();
+        state.openingCount = snapshot.openingCount();
+        state.positionShares = snapshot.positionShares();
+        state.entryAttempted = snapshot.entryAttempted();
+        state.openingUnavailable = snapshot.openingUnavailable();
+        state.mustClose = snapshot.mustClose();
+        streams.put(new Stream(runId, ticker), state);
+    }
+
+    record Snapshot(List<ClosedCandle> window, LocalDate date, Range range, long lastSequence,
+                    long lastResultSequence, long pendingBuySequence, Instant lastTime, Instant lastOpeningTime,
+                    int openingCount, int positionShares, boolean entryAttempted, boolean openingUnavailable,
+                    boolean mustClose) {
+    }
+
     record Decision(String signal, BigDecimal confidence, int quantity, String dataQuality,
                     String reason, Map<String, Object> metadata) {
         static Decision degraded(String reason) {
@@ -107,7 +140,7 @@ final class OpeningRangeReclaim {
     private record Stream(String runId, String ticker) {
     }
 
-    private record Range(BigDecimal low, BigDecimal high, BigDecimal midpoint) {
+    record Range(BigDecimal low, BigDecimal high, BigDecimal midpoint) {
     }
 
     private static final class State {

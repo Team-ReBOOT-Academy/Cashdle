@@ -30,10 +30,12 @@ public class HealthController {
             return new HealthResponse("UP", service, version, Map.of());
         }
         var status = client.status();
-        boolean available = "UP".equals(status.broker()) && "UP".equals(status.registration());
+        boolean available = "UP".equals(status.broker()) && "UP".equals(status.registration())
+                && "UP".equals(status.database());
         return new HealthResponse(available ? "UP" : "DEGRADED", client.serviceName(), version,
                 Map.of("messageBroker", Map.of("status", status.broker()),
-                        "registration", Map.of("status", status.registration())));
+                        "registration", Map.of("status", status.registration()),
+                        "database", Map.of("status", status.database())));
     }
 
     public record HealthResponse(
